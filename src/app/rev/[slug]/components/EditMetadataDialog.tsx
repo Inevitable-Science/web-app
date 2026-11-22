@@ -1,4 +1,5 @@
 "use client";
+import * as Sentry from "@sentry/nextjs";
 import { RelayrPaymentSelect } from "@/components/RelayrPaymentSelect";
 import { Button } from "@/components/ui/button";
 import {
@@ -187,6 +188,7 @@ export function EditMetadataDialog() {
           quote.payment_info[0]
       );
     } catch (e: any) {
+      Sentry.captureException(e);
       toast({
         variant: "destructive",
         title: "Error",
@@ -212,6 +214,7 @@ export function EditMetadataDialog() {
       });
       //onSuccess();
     } catch (e: any) {
+      Sentry.captureException(e);
       toast({
         variant: "destructive",
         title: "Error",

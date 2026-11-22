@@ -154,6 +154,7 @@ export function SchedulesSection({
         description: "Successfully release all tokens.",
       });
     } catch (err) {
+      Sentry.captureException(err);
       console.error(err);
       toast({
         title: "Couldn't Release Tokens",

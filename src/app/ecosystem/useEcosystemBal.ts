@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 /**
  * Old ERC20 tokens get a special hook
  * will be depreciated in near future
@@ -53,6 +54,7 @@ const fetchBalances = async (address: Address | undefined, publicClient: PublicC
 
     return tokenBalances;
   } catch (err) {
+    Sentry.captureException(err);
     console.error(err);
     return null;
   }

@@ -1,3 +1,4 @@
+import { captureRevertedTx } from "@/lib/sentry";
 import * as Sentry from "@sentry/nextjs";
 import { ChainLogo } from "@/components/ChainLogo";
 import { PayInput } from "@/components/PayInput";
@@ -307,11 +308,13 @@ export function RefinanceTab({ loan, isSigning, setIsSigning }: LoanTabProps) {
           });
 
           if (txReceipt.status === "reverted") {
+            captureRevertedTx("refinance-permission", txReceipt, loanChainId);
             setRefinanceStatus("rejected-permission");
             toast(TOASTS.refinance.error.permissionReverted);
             return;
           }
-        } catch {
+        } catch (err) {
+          Sentry.captureException(err);
           setRefinanceStatus("rejected-permission");
           toast(TOASTS.refinance.error.permissionCancelled);
           return;
@@ -346,6 +349,7 @@ export function RefinanceTab({ loan, isSigning, setIsSigning }: LoanTabProps) {
         });
 
         if (txReceipt.status === "reverted") {
+          captureRevertedTx("refinance", txReceipt, loanChainId);
           setRefinanceStatus("rejected-refinance");
           toast(TOASTS.refinance.error.refinanceReverted);
           return;
@@ -353,7 +357,8 @@ export function RefinanceTab({ loan, isSigning, setIsSigning }: LoanTabProps) {
 
         setRefinanceStatus("success");
         toast(TOASTS.refinance.success.loanRefinanced);
-      } catch {
+      } catch (err) {
+        Sentry.captureException(err);
         setRefinanceStatus("rejected-refinance");
         toast(TOASTS.refinance.error.refinanceCancelled);
       }

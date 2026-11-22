@@ -1,4 +1,5 @@
 "use client";
+import { captureRevertedTx, RevertedTxError } from "@/lib/sentry";
 
 import { useCallback, useState } from "react";
 import { erc20Abi } from "viem";
@@ -36,13 +37,17 @@ export function useAllowance(chainId: number) {
           functionName: "approve",
           args: [spender, value],
         });
-        await publicClient.waitForTransactionReceipt({ hash });
+        const receipt = await publicClient.waitForTransactionReceipt({ hash });
+        if (receipt.status === "reverted") {
+          captureRevertedTx("approve", receipt, chainId);
+          throw new RevertedTxError("approve");
+        }
         return hash;
       } finally {
         setIsApproving(false);
       }
     },
-    [address, publicClient, walletClient]
+    [address, chainId, publicClient, walletClient]
   );
 
   return { ensureAllowance, isApproving };

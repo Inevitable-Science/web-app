@@ -1,4 +1,5 @@
 "use client";
+import { captureRevertedTx } from "@/lib/sentry";
 import * as Sentry from "@sentry/nextjs";
 import { ChainLogo } from "@/components/ChainLogo";
 import { PayInput } from "@/components/PayInput";
@@ -242,11 +243,13 @@ export function RepayTab({ loan, isSigning, setIsSigning }: LoanTabProps) {
             );
 
             if (approveReceipt.status === "reverted") {
+              captureRevertedTx("repay-approval", approveReceipt, loanChainId);
               setRepayStatus("rejected-approval");
               toast(TOASTS.repay.error.approvalReverted);
               return;
             }
-          } catch {
+          } catch (err) {
+            Sentry.captureException(err);
             setRepayStatus("rejected-approval");
             toast(TOASTS.repay.error.approvalCancelled);
             return;
@@ -272,6 +275,7 @@ export function RepayTab({ loan, isSigning, setIsSigning }: LoanTabProps) {
         });
 
         if (txReceipt.status === "reverted") {
+          captureRevertedTx("repay", txReceipt, loanChainId);
           setRepayStatus("rejected-repay");
           toast(TOASTS.repay.error.repayReverted);
           return;
@@ -279,7 +283,8 @@ export function RepayTab({ loan, isSigning, setIsSigning }: LoanTabProps) {
 
         setRepayStatus("success");
         toast(TOASTS.repay.success.loanRepaid);
-      } catch {
+      } catch (err) {
+        Sentry.captureException(err);
         setRepayStatus("rejected-repay");
         toast(TOASTS.repay.error.repayCancelled);
       }

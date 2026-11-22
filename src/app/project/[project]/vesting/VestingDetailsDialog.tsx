@@ -1,4 +1,5 @@
 "use client";
+import * as Sentry from "@sentry/nextjs";
 import {
   Dialog,
   DialogContent,
@@ -94,6 +95,7 @@ export function VestingDetailsDialog({
         description: "Successfully released your tokens.",
       });
     } catch (err) {
+      Sentry.captureException(err);
       console.error(err);
       toast({
         title: "Couldn't release tokens",
@@ -127,6 +129,7 @@ export function VestingDetailsDialog({
         description: "Successfully revoked vesting schedule.",
       });
     } catch (err) {
+      Sentry.captureException(err);
       console.error(err);
       toast({
         title: "Couldn't revoke schedule",

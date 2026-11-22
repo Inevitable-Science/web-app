@@ -171,6 +171,7 @@ export function CreateScheduleDialogue() {
           "Schedule successfully created, it may take up to 15 minutes to appear.",
       });
     } catch (err) {
+      Sentry.captureException(err);
       console.error(err);
       toast({
         title: "Failed To Create Schedule",

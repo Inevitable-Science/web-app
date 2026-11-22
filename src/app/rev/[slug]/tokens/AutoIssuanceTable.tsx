@@ -1,4 +1,6 @@
 "use client";
+import { captureRevertedTx } from "@/lib/sentry";
+import * as Sentry from "@sentry/nextjs";
 import { ButtonWithWallet } from "@/components/ButtonWithWallet";
 import { EthereumAddress } from "@/components/EthereumAddress";
 import { useToast } from "@/components/ui/use-toast";
@@ -38,7 +40,12 @@ export function AutoIssuanceTable({
   const { toast } = useToast();
   const { version, contractAddress } = useJBContractContext();
   const { writeContractAsync } = useWriteContract();
-  const { isLoading, isSuccess, isError } = useWaitForTransactionReceipt({
+  const {
+    data: receipt,
+    isLoading,
+    isSuccess,
+    isError,
+  } = useWaitForTransactionReceipt({
     hash,
   });
   const { address: userAddress } = useAccount();
@@ -49,7 +56,14 @@ export function AutoIssuanceTable({
     ) ?? false;
 
   useEffect(() => {
-    if (isSuccess) {
+    // wagmi treats a mined-but-reverted tx as success
+    if (isSuccess && receipt?.status === "reverted") {
+      captureRevertedTx("auto-issuance", receipt, suckerChainId);
+      toast({
+        title: "Failed To Distribute",
+        description: "Transaction reverted. Couldn't distribute auto issuance.",
+      });
+    } else if (isSuccess) {
       toast({
         title: "Successfully Distributed",
         description: "Successfully distributed auto issuances.",
@@ -82,6 +96,7 @@ export function AutoIssuanceTable({
 
       setHash(hash);
     } catch (err) {
+      Sentry.captureException(err);
       console.error(err);
     } finally {
       setIsPending(false);

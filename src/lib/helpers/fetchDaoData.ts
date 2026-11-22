@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { DaoResponse, DaoResponseZ } from "../types/AnalyticTypes";
 
 export const fetchDaoData = async (
@@ -18,6 +19,7 @@ export const fetchDaoData = async (
     const daoData = await response.json();
     return DaoResponseZ.parse(daoData);
   } catch (err) {
+    Sentry.captureException(err);
     console.error(err);
     return null;
   }

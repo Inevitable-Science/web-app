@@ -1,4 +1,6 @@
 "use client";
+import { captureRevertedTx } from "@/lib/sentry";
+import * as Sentry from "@sentry/nextjs";
 import { ButtonWithWallet } from "@/components/ButtonWithWallet";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
@@ -168,11 +170,14 @@ export function PayActionButtonV4V5({
           hash: txHash,
         });
         if (result.status !== "success") {
+          captureRevertedTx("pay", result, activeChainId);
           toast({
             variant: "destructive",
             title: "Error",
             description: "Transaction unsuccessful.",
           });
+          setCurrentStep("rejected-pay");
+          return;
         }
 
         toast({
@@ -209,6 +214,7 @@ export function PayActionButtonV4V5({
             setUserHasApproved(true);
             setCurrentStep("");
           } catch (err) {
+            Sentry.captureException(err);
             console.error(err);
             setCurrentStep("rejected-approval");
             return;
@@ -242,11 +248,14 @@ export function PayActionButtonV4V5({
           hash: txHash,
         });
         if (result.status !== "success") {
+          captureRevertedTx("pay", result, activeChainId);
           toast({
             variant: "destructive",
             title: "Error",
             description: "Transaction unsuccessful.",
           });
+          setCurrentStep("rejected-pay");
+          return;
         }
 
         setCurrentStep("success");
@@ -275,6 +284,7 @@ export function PayActionButtonV4V5({
             setUserHasApproved(true);
             setCurrentStep("");
           } catch (err) {
+            Sentry.captureException(err);
             console.error(err);
             setCurrentStep("rejected-approval");
             return;
@@ -308,11 +318,14 @@ export function PayActionButtonV4V5({
           hash: txHash,
         });
         if (result.status !== "success") {
+          captureRevertedTx("pay", result, activeChainId);
           toast({
             variant: "destructive",
             title: "Error",
             description: "Transaction unsuccessful.",
           });
+          setCurrentStep("rejected-pay");
+          return;
         }
 
         toast({
@@ -321,6 +334,7 @@ export function PayActionButtonV4V5({
         });
       }
     } catch (err) {
+      Sentry.captureException(err);
       console.error("Payment failed:", err);
       setCurrentStep("rejected-pay");
       return;

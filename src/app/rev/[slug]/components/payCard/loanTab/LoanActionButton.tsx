@@ -1,4 +1,5 @@
 "use client";
+import { captureRevertedTx } from "@/lib/sentry";
 import * as Sentry from "@sentry/nextjs";
 import { ButtonWithWallet } from "@/components/ButtonWithWallet";
 import { Button } from "@/components/ui/button";
@@ -222,6 +223,7 @@ export function LoanActionButton({
           const txReceipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
 
           if (txReceipt.status === "reverted") {
+            captureRevertedTx("borrow-permission", txReceipt, activeChainId);
             setBorrowStatus("rejected-permission");
             toast(TOASTS.loan.error.permissionReverted);
             return;
@@ -230,6 +232,7 @@ export function LoanActionButton({
           setBorrowStatus("");
           setUserHasBorrowPerm(true);
         } catch (err) {
+          Sentry.captureException(err);
           setBorrowStatus("rejected-permission");
           return;
         }
@@ -275,8 +278,10 @@ export function LoanActionButton({
         const txReceipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
 
         if (txReceipt.status === 'reverted') {
+          captureRevertedTx("borrow", txReceipt, activeChainId);
           setBorrowStatus("rejected-borrow");
           toast(TOASTS.loan.error.borrowReverted);
+          return;
         }
 
         setLoanTxHash(txHash);
@@ -285,6 +290,7 @@ export function LoanActionButton({
         return;
         
       } catch (err) {
+        Sentry.captureException(err);
         setBorrowStatus("rejected-borrow");
         toast(TOASTS.loan.error.borrowCancelled);
         return;

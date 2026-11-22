@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { TreasuryResponse, TreasuryResponseZ } from "../types/AnalyticTypes";
 
 export const fetchTreasuryData = async (
@@ -18,6 +19,7 @@ export const fetchTreasuryData = async (
     const data = await response.json();
     return TreasuryResponseZ.parse(data);
   } catch (err) {
+    Sentry.captureException(err);
     console.error(err);
     return null;
   }

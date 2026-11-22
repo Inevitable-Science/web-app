@@ -1,3 +1,5 @@
+import { captureRevertedTx } from "@/lib/sentry";
+import * as Sentry from "@sentry/nextjs";
 import { useState } from "react";
 import { ConnectKitButton } from "connectkit";
 import { parseUnits } from "viem";
@@ -106,6 +108,7 @@ export function WithdrawActionButton({
       const txReceipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
 
       if (txReceipt.status === "reverted") {
+        captureRevertedTx("withdraw", txReceipt, activeChainId);
         toast(TOASTS.withdraw.error.transactionReverted);
         return;
       };
@@ -113,8 +116,8 @@ export function WithdrawActionButton({
       toast(TOASTS.withdraw.success.withdrawn);
 
     } catch (err) {
-      // only log error here, usually error gets 
-      // triggered by rejecting tx
+      // user rejections are filtered out in instrumentation-client.ts
+      Sentry.captureException(err);
       console.error(err);
     } finally {
       setIsLoading(false);

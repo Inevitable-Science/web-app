@@ -1,4 +1,5 @@
 "use client";
+import * as Sentry from "@sentry/nextjs";
 
 import { useToast } from "@/components/ui/use-toast";
 import { Token } from "@/lib/token";
@@ -67,6 +68,7 @@ export function usePaymentQuote(chainId: JBChainId) {
         ),
       };
     } catch (err) {
+      Sentry.captureException(err);
       toast({
         variant: "destructive",
         title: "Error",
@@ -106,6 +108,7 @@ export function usePaymentQuote(chainId: JBChainId) {
 
       return formatUnits(converted.amount, converted.decimals);
     } catch (err) {
+      Sentry.captureException(err);
       toast({
         variant: "destructive",
         title: "Error",

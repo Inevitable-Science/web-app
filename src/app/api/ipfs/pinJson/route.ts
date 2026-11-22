@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { NextApiRequest, NextApiResponse } from "next";
 import { NextRequest } from "next/server";
 
@@ -48,6 +49,7 @@ export async function POST(req: NextRequest) {
 
     return Response.json(pinJson);
   } catch (error) {
+    Sentry.captureException(error);
     console.error(error);
     return new Response(JSON.stringify({ error: "failed to pin data" }), {
       status: 500,

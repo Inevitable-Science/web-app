@@ -1,4 +1,6 @@
 "use client";
+import { captureRevertedTx } from "@/lib/sentry";
+import * as Sentry from "@sentry/nextjs";
 import { useEffect, useState } from "react";
 import { ConnectKitButton } from "connectkit";
 import { Check, ExternalLink } from "lucide-react";
@@ -171,6 +173,7 @@ export function PayActionButton({
           );
           setUserHasApproved(true);
         } catch (err) {
+          Sentry.captureException(err);
           console.error(err);
           setCurrentStep("rejected-approval");
           return;
@@ -201,6 +204,7 @@ export function PayActionButton({
       });
       
       if (txReceipt.status === "reverted") {
+        captureRevertedTx("pay", txReceipt, activeChainId);
         toast(TOASTS.pay.error.transactionReverted);
         setCurrentStep("rejected-pay");
         return;
@@ -210,6 +214,7 @@ export function PayActionButton({
       setCurrentStep("success");
       toast(TOASTS.pay.success.contribution(formatNumber(payAmount, false), paymentToken.symbol));
     } catch (err) {
+      Sentry.captureException(err);
       console.error("Payment failed:", err);
       setCurrentStep("rejected-pay");
     } finally {

@@ -1,4 +1,5 @@
 "use client";
+import * as Sentry from "@sentry/nextjs";
 
 import { useEffect } from "react";
 import DOMPurify from "dompurify";
@@ -40,6 +41,7 @@ const RichPreview = ({ source }: { source: string }) => {
       />
     );
   } catch (error) {
+    Sentry.captureException(error);
     console.error("HTML sanitization failed:", error);
     return <div className="wrap-break-word">{source}</div>;
   }
