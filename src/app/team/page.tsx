@@ -1,52 +1,51 @@
+import { preload } from "react-dom";
 import TeamComponent from "./TeamComponent";
 import PartnersComponent from "@/components/home/PartnersComponent";
 
-import { headers } from "next/headers";
 import type { Metadata } from "next";
-import { metadata } from "@/lib/metadata";
+import { metadata as siteMetadata } from "@/lib/metadata";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const headersList = await headers();
-  const host = headersList.get("host");
-  const proto = headersList.get("x-forwarded-proto") || "http";
-  const origin = `${proto}://${host}`;
+export const revalidate = false;
 
-  const fullPath = "/";
-  const url = new URL(fullPath, origin);
+const url = new URL("/team", siteMetadata.siteUrl);
 
-  return {
+export const metadata: Metadata = {
+  title: "Team | Inevitable Science",
+  description: siteMetadata.description,
+  alternates: {
+    canonical: url,
+  },
+  openGraph: {
     title: "Team | Inevitable Science",
-    description: metadata.description,
-    alternates: {
-      canonical: url,
-    },
-    openGraph: {
-      title: "Team | Inevitable Science",
-      description: metadata.description,
-      siteName: metadata.siteName,
-      images: [
-        {
-          url: "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
-          width: 700,
-          height: 370,
-          alt: "Inevitable preview image",
-        },
-      ],
-      url: url,
-      type: "website",
-    },
-    twitter: {
-      title: "Team | Inevitable Science",
-      description: metadata.description,
-      card: "summary_large_image",
-      images: [
-        "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
-      ],
-    },
-  };
-}
+    description: siteMetadata.description,
+    siteName: siteMetadata.siteName,
+    images: [
+      {
+        url: "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
+        width: 700,
+        height: 370,
+        alt: "Inevitable preview image",
+      },
+    ],
+    url: url,
+    type: "website",
+  },
+  twitter: {
+    title: "Team | Inevitable Science",
+    description: siteMetadata.description,
+    card: "summary_large_image",
+    images: [
+      "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
+    ],
+  },
+};
 
 export default function Team() {
+  preload("https://cdn.inevitable.science/static/img/team/team_bg_image.webp", {
+    as: "image",
+    fetchPriority: "high",
+  });
+
   return (
     <div>
       <div className="absolute inset-0 -z-10 w-full bg-[url('https://cdn.inevitable.science/static/img/team/team_bg_image.webp')] bg-cover bg-center"></div>

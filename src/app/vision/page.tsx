@@ -1,49 +1,48 @@
-import { headers } from "next/headers";
+import { preload } from "react-dom";
 import type { Metadata } from "next";
-import { metadata } from "@/lib/metadata";
+import { metadata as siteMetadata } from "@/lib/metadata";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const headersList = await headers();
-  const host = headersList.get("host");
-  const proto = headersList.get("x-forwarded-proto") || "http";
-  const origin = `${proto}://${host}`;
+export const revalidate = false;
 
-  const fullPath = "/";
-  const url = new URL(fullPath, origin);
+const url = new URL("/vision", siteMetadata.siteUrl);
 
-  return {
+export const metadata: Metadata = {
+  title: "Vision | Inevitable Science",
+  description: siteMetadata.description,
+  alternates: {
+    canonical: url,
+  },
+  openGraph: {
     title: "Vision | Inevitable Science",
-    description: metadata.description,
-    alternates: {
-      canonical: url,
-    },
-    openGraph: {
-      title: "Vision | Inevitable Science",
-      description: metadata.description,
-      siteName: metadata.siteName,
-      images: [
-        {
-          url: "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
-          width: 700,
-          height: 370,
-          alt: "Inevitable preview image",
-        },
-      ],
-      url: url,
-      type: "website",
-    },
-    twitter: {
-      title: "Vision | Inevitable Science",
-      description: metadata.description,
-      card: "summary_large_image",
-      images: [
-        "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
-      ],
-    },
-  };
-}
+    description: siteMetadata.description,
+    siteName: siteMetadata.siteName,
+    images: [
+      {
+        url: "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
+        width: 700,
+        height: 370,
+        alt: "Inevitable preview image",
+      },
+    ],
+    url: url,
+    type: "website",
+  },
+  twitter: {
+    title: "Vision | Inevitable Science",
+    description: siteMetadata.description,
+    card: "summary_large_image",
+    images: [
+      "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
+    ],
+  },
+};
 
 export default function Vision() {
+  preload("https://cdn.inevitable.science/static/img/vision_hero_scene.webp", {
+    as: "image",
+    fetchPriority: "high",
+  });
+
   return (
     <div>
       <div className="relative flex h-[500px] w-full items-center justify-center overflow-hidden bg-[url('https://cdn.inevitable.science/static/img/vision_hero_scene.webp')] mask-[linear-gradient(to_bottom,black_0%,black_90%,transparent_100%)] bg-cover bg-position-[calc(50%+80px)_center] sm:h-screen sm:min-h-[750px] sm:items-end sm:bg-center">

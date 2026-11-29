@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { NextApiRequest, NextApiResponse } from "next";
 import { NextRequest } from "next/server";
 
@@ -17,7 +18,7 @@ const DEV_ORIGIN = "http://localhost:3000";
 const MAINNET_ORIGIN = "https://juicebox.money";
 
 const origin =
-  process.env.NODE_ENV === "development" ? DEV_ORIGIN : MAINNET_ORIGIN;
+  process.env.NEXT_PUBLIC_NODE_ENV === "development" ? DEV_ORIGIN : MAINNET_ORIGIN;
 
 /**
  * https://docs.infura.io/infura/networks/ipfs/http-api-methods/pin
@@ -48,6 +49,7 @@ export async function POST(req: NextRequest) {
 
     return Response.json(pinJson);
   } catch (error) {
+    Sentry.captureException(error);
     console.error(error);
     return new Response(JSON.stringify({ error: "failed to pin data" }), {
       status: 500,

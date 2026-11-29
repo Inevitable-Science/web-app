@@ -8,13 +8,13 @@ import {
   JB_TOKEN_DECIMALS,
   NATIVE_TOKEN,
   NATIVE_TOKEN_DECIMALS,
-} from "juice-sdk-core";
+} from "@bananapus/nana-sdk-core";
 import {
   JBChainId,
   useBendystrawQuery,
   useJBContractContext,
   useJBTokenContext,
-} from "juice-sdk-react";
+} from "@bananapus/nana-sdk-react";
 import { Address, formatUnits, parseUnits } from "viem";
 import { useAccount } from "wagmi";
 import { LoanDialog, LoanType } from "./LoanDialog";
@@ -37,7 +37,7 @@ export function LoansTable() {
     },
     {
       enabled: !!address,
-      pollInterval: 3000, // Refresh every 3 seconds
+      pollInterval: 9000, // Refresh every 9 seconds
     }
   );
 
@@ -97,7 +97,7 @@ export function LoansTable() {
 
           return (
             <div
-              key={loan.id}
+              key={`${loan.id}-${loan.chainId}`}
               className="loanTableContainer border-grey-450 items-center border-b py-2"
             >
               <ChainLogo chainId={loan.chainId as JBChainId} />
@@ -115,7 +115,7 @@ export function LoansTable() {
                 )}{" "}
                 ${token.data?.symbol}
               </p>
-              <p>{formatSeconds(prepaidUntil)}</p>
+              <p className="pr-2">{formatSeconds(prepaidUntil)}</p>
               <div className="flex justify-end">
                 <LoanDialog loan={prepedLoan} />
               </div>

@@ -1,13 +1,12 @@
 import { BanknoteArrowUp, Check, Loader2, Receipt, X } from "lucide-react";
-import { PaymentStatusType } from "./PayActionButton";
+import { useTransactionCardStore } from "../TransactionCardStore";
 
-export function PayStepper({
-  currentStep,
-  userHasApproved,
-}: {
-  currentStep: PaymentStatusType;
-  userHasApproved: boolean;
-}) {
+export function PayStepper() {
+  const currentStep = useTransactionCardStore((state) => state.paymentStatus);
+  const userHasApproved = useTransactionCardStore(
+    (state) => state.userHasApproved
+  );
+
   return (
     <div className="background-color my-4 overflow-y-auto rounded-xl p-4 text-sm">
       <ol className="text-body border-color relative mx-4 border-s-[1.5px]">

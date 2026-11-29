@@ -1,64 +1,131 @@
 "use client";
-import { useEffect, useState } from "react";
 import Image from "next/image";
+import { useDebounce } from "use-debounce";
+import { Address, formatUnits, parseUnits, zeroAddress } from "viem";
+import { useReadContract } from "wagmi";
+import {
+  getJBContractAddress,
+  JB_TOKEN_DECIMALS,
+  JBCoreContracts,
+  jbMultiTerminalAbi,
+  JBRouterTerminalContracts,
+  jbRouterTerminalRegistryAbi,
+  NATIVE_TOKEN,
+} from "@bananapus/nana-sdk-core";
 import {
   JBChainId,
   useJBContractContext,
   useJBProjectMetadataContext,
   useJBTokenContext,
-} from "juice-sdk-react";
-import { FixedInt } from "fpnum";
-import { Address, formatUnits, parseUnits } from "viem";
-import {
-  getTokenAToBQuote,
-  getTokenBtoAQuote,
-  JB_TOKEN_DECIMALS,
-  USDC_ADDRESSES,
-} from "juice-sdk-core";
-import { formatNumber, truncateNumber } from "@/lib/utils";
-import { PayActionButton } from "./PayActionButton";
-import { useRevnetDataStore } from "@/store/RevnetDataContext";
-import { ipfsUriToGatewayUrl } from "@/lib/ipfs/ipfs";
-import { usePaymentQuote } from "@/hooks/PaymentTerminal/usePaymentQuote";
-import { getTokensForChain, Token } from "@/lib/token";
-import { useTokenBalances } from "@/hooks/useTokenBalances";
+} from "@bananapus/nana-sdk-react";
 import { ChainLogo } from "@/components/ChainLogo";
 import { PayInput } from "@/components/PayInput";
-import { useProjectBaseToken } from "@/hooks/useProjectBaseToken";
-import { useRulesetData } from "@/hooks/useRulesetData";
 import { TokenAndChainSelector } from "@/components/TokenChainSelector";
+import { useProjectAccountingContext } from "@/hooks/useProjectAccountingContext";
+import { useTokenBalances } from "@/hooks/useTokenBalances";
+import { ipfsUriToGatewayUrl } from "@/lib/ipfs/ipfs";
+import { truncateNumber } from "@/lib/utils";
+import { useRevnetDataStore } from "@/store/RevnetDataContext";
+import { PayActionButton } from "./PayActionButton";
+import {
+  selectHasStarted,
+  useTransactionCardStore,
+} from "../TransactionCardStore";
 
-export function PayTab({
-  tokens,
-  selectedToken,
-  setSelectedToken,
-}: {
-  tokens: Token[];
-  selectedToken: Token;
-  setSelectedToken: React.Dispatch<React.SetStateAction<Token>>;
-}) {
-  const project = useRevnetDataStore((state) => state.project);
-  const rulesetMetadata = useRevnetDataStore((state) => state.rulesetMetadata);
-  const ruleset = useRevnetDataStore((state) => state.ruleset);
+
+export function PayTab() {
   const suckers = useRevnetDataStore((state) => state.suckers);
-  const selectedSucker = useRevnetDataStore((state) => state.selectedSucker);
+  const { 
+    peerChainId: selectedChainId, 
+    projectId: chainProjectId
+  } = useRevnetDataStore((state) => state.selectedSucker);
   const setSelectedSucker = useRevnetDataStore(
     (state) => state.setSelectedSucker
   );
 
-  const [amountA, setAmountA] = useState("");
-  const [amountB, setAmountB] = useState("");
-  const [memo, setMemo] = useState("");
+  const tokens = useTransactionCardStore((state) => state.tokens);
+  const selectedToken = useTransactionCardStore((state) => state.selectedToken)!;
+  const setSelectedToken = useTransactionCardStore(
+    (state) => state.setSelectedToken
+  );
+  const syncTokensForChain = useTransactionCardStore(
+    (state) => state.syncTokensForChain
+  );
+  const payAmount = useTransactionCardStore((state) => state.payAmount);
+  const setPayAmount = useTransactionCardStore((state) => state.setPayAmount);
+  const memo = useTransactionCardStore((state) => state.memo);
+  const setMemo = useTransactionCardStore((state) => state.setMemo);
+  const hasStarted = useTransactionCardStore(selectHasStarted);
 
   const { metadata } = useJBProjectMetadataContext();
   const { version } = useJBContractContext();
   const { token } = useJBTokenContext();
-  const projectTokenDecimals = token.data?.decimals ?? JB_TOKEN_DECIMALS;
+  const { data: accountingContext } = useProjectAccountingContext();
 
-  const baseToken = useProjectBaseToken();
+
+  const contract = (accountingContext?.project?.token === NATIVE_TOKEN.toLowerCase()) === (selectedToken.isNative)
+  ? {
+    address: getJBContractAddress(JBCoreContracts.JBMultiTerminal, version, selectedChainId),
+    abi: jbMultiTerminalAbi
+  } : {
+    address: getJBContractAddress(JBRouterTerminalContracts.JBRouterTerminalRegistry, version, selectedChainId),
+    abi: jbRouterTerminalRegistryAbi
+  };
+
+  // this returns the multiTerminal if the inputted address has a multiTerminal, otherwise it outputs a routerTerminal
+  // although routerTerminal is fixed, new routers can be deployed
+  /*const routerTerminalAddress = useReadContract({
+    address: getJBContractAddress(JBCoreContracts.JBDirectory, 6, selectedChainId),
+    abi: jbDirectoryAbi,
+    chainId: selectedChainId, // required
+    functionName: 'primaryTerminalOf',
+    //args: [chainProjectId, NATIVE_TOKEN], // change this to the token that uses jbRouterTerminal
+    args: [chainProjectId, USDC_ADDRESSES[selectedChainId]]
+  });*/
+
+  const [debouncePayAmount] = useDebounce(payAmount, 600);
+  const isPayAmountDebouncing = payAmount !== debouncePayAmount;
+  const payAmountBigIntDB = parseUnits(debouncePayAmount, selectedToken.decimals);
+
+  const minPaymentAmount = selectedToken.isNative
+    ? parseUnits("0.000001", selectedToken.decimals)
+    : parseUnits("0.0001", selectedToken.decimals);
+  const lessThanMinPayment = payAmountBigIntDB < minPaymentAmount;
+
+  const { 
+    data: payPreviewData,
+    isLoading: isPayPreviewLoading
+  } = useReadContract({
+    address: contract.address,
+    abi: contract.abi,
+    chainId: selectedChainId,
+    functionName: 'previewPayFor',
+    args: !lessThanMinPayment
+    ? [
+      chainProjectId,
+      selectedToken.address,
+      payAmountBigIntDB,
+      zeroAddress, // review this fallback idk why you need an address for a pay preview
+      "0x0"
+    ] : undefined,
+    query: {
+      enabled: !lessThanMinPayment,
+      refetchInterval: 40_000, // refetch every 40 seconds
+    }
+  });
+
+  // outputs: [ruleset, beneficiaryTokenCount, reservedTokenCount, hookSpecifications]
+  const receiveAmountBigInt = payPreviewData?.[1] ?? 0n;
+
+  const receiveAmount = formatUnits(
+    receiveAmountBigInt,
+    token.data?.decimals ?? JB_TOKEN_DECIMALS
+  );
+  const receiveAmountString = truncateNumber(receiveAmount);
+  
   const { balances, isLoading: isBalanceLoading } = useTokenBalances(
     tokens,
-    selectedSucker.peerChainId
+    selectedChainId
   );
   const currentTokenBalNum = Number(
     formatUnits(
@@ -67,122 +134,21 @@ export function PayTab({
     )
   );
 
-  const { tokenAToBQuote, isLoading: isQuoteLoading } = usePaymentQuote(
-    selectedSucker.peerChainId
-  );
-  const { allRulesets } = useRulesetData({
-    projectId: project.projectId,
-  });
-
-  useEffect(() => {
-    if (!selectedToken || !amountA) return;
-    handlePayAmountChange(amountA);
-  }, [selectedToken]);
-
-  useEffect(() => {
-    if (!isQuoteLoading && amountA && selectedToken) {
-      handlePayAmountChange(amountA);
-    }
-  }, [isQuoteLoading]);
-
-  const handlePayAmountChange = (value: string) => {
-    if (value.startsWith("-")) {
-      setAmountA("0");
-      return;
-    }
-    setAmountA(value);
-
-    if (version === 4 && ruleset && rulesetMetadata) {
-      const quote = getTokenAToBQuote(
-        new FixedInt(
-          parseUnits(value || "0", baseToken.decimals),
-          baseToken.decimals
-        ),
-        {
-          weight: ruleset.weight,
-          reservedPercent: rulesetMetadata.reservedPercent,
-        }
-      );
-      setAmountB(formatUnits(quote.payerTokens, projectTokenDecimals));
-      return;
-    } else {
-      if (isQuoteLoading) return;
-      const { payerTokens, reservedTokens } = tokenAToBQuote(
-        value,
-        selectedToken
-      );
-
-      setAmountB(truncateNumber(payerTokens));
-      return;
-    }
-  };
-
-  const handleReceiveAmountChange = (value: string) => {
-    if (value.startsWith("-")) {
-      setAmountA("0");
-      return;
-    }
-
-    setAmountB(value);
-
-    if (!ruleset || !rulesetMetadata) return;
-
-    const quote = getTokenBtoAQuote(
-      new FixedInt(
-        parseUnits(value, projectTokenDecimals),
-        projectTokenDecimals
-      ),
-      projectTokenDecimals,
-      {
-        weight: ruleset.weight,
-        reservedPercent: rulesetMetadata.reservedPercent,
-      }
-    );
-
-    // Round this value as clipped exact values create a invalid minReturnAmount
-    const numberPayerTokens = Number(formatUnits(quote.value, quote.decimals));
-    if (numberPayerTokens < 0.000001) {
-      setAmountA("0");
-      return;
-    }
-    setAmountA(formatNumber(numberPayerTokens, false));
-    return;
-  };
-
   const handleChainChange = ({ chainId }: { chainId: JBChainId }) => {
     const newSelectedSucker = suckers?.find((s) => s.peerChainId === chainId);
-    const newChainTokens = getTokensForChain(chainId, version);
+    if (!newSelectedSucker) return;
 
-    const token = selectedToken.isNative
-      ? newChainTokens.find((t) => t.isNative)
-      : newChainTokens.find(
-          (t) =>
-            t.address.toLowerCase() === USDC_ADDRESSES[chainId].toLowerCase()
-        );
-
-    if (newSelectedSucker && token) {
-      setSelectedSucker(newSelectedSucker);
-      setSelectedToken(token);
-    }
+    // Sync tokens immediately so the chain + token never render mismatched;
+    // the provider also re-syncs whenever selectedSucker changes.
+    syncTokensForChain(chainId, version);
+    setSelectedSucker(newSelectedSucker);
   };
 
   const handleTokenChange = ({ address }: { address: Address }) => {
     const token = tokens.find((t) => t.address === address);
-    if (token) {
-      setSelectedToken(token);
-    }
-
-    return;
+    if (token) setSelectedToken(token);
   };
 
-  const preparedAmountA = parseUnits(amountA || "0", selectedToken.decimals);
-  const preparedAmountB = parseUnits(amountB || "0", projectTokenDecimals);
-
-  // Constants used to check if a project is accepting payments
-  const now = new Date().getTime() / 1000;
-  const startDate = allRulesets?.[0]?.start;
-  const timeUntilStart = startDate ? startDate - now : 0;
-  const hasStarted = timeUntilStart <= 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -191,8 +157,8 @@ export function PayTab({
           <div className="flex flex-col gap-[2px]">
             <p className="text-muted-foreground text-sm font-light">YOU PAY</p>
             <PayInput
-              value={amountA}
-              onChangeFunction={handlePayAmountChange}
+              value={payAmount}
+              onChangeFunction={setPayAmount}
               disabled={!hasStarted}
             />
           </div>
@@ -201,7 +167,7 @@ export function PayTab({
               <TokenAndChainSelector
                 currentToken={selectedToken}
                 tokenOptions={tokens}
-                selectedSucker={selectedSucker}
+                selectedChainId={selectedChainId}
                 suckers={suckers}
                 handleChainChange={handleChainChange}
                 handleTokenChange={handleTokenChange}
@@ -231,13 +197,19 @@ export function PayTab({
             <p className="text-muted-foreground text-sm font-light select-none">
               YOU RECEIVE
             </p>
-            <PayInput
-              value={amountB}
-              onChangeFunction={handleReceiveAmountChange}
-              disabled={
-                baseToken.isNative !== selectedToken.isNative || !hasStarted
-              }
-            />
+            {(
+              isPayPreviewLoading 
+              || isPayAmountDebouncing
+            ) && Number(payAmount) // Prevents skeleton when payAmount is falsy (0)
+              ? ( 
+              <div className="activeSkeleton mt-[2px] h-[30px] w-[130px] rounded-lg opacity-30" />
+            ) : (
+              // force the placeholder "0.00" when no pay amount is inputted & valid payment amount
+              <PayInput
+                value={Number(payAmount) && !lessThanMinPayment ? receiveAmountString : ""}
+                disabled
+              />
+            )}
           </div>
           <div className="bg-grey-450 flex w-fit min-w-fit items-center gap-1 rounded-full py-1 pr-2 pl-1.5">
             <div className="flex items-end">
@@ -260,7 +232,7 @@ export function PayTab({
 
               <div className="border-grey-450 bg-grey-450 -mb-[4px] -ml-2.5 h-fit w-fit rounded-full border-[1.5px] shadow-md">
                 <ChainLogo
-                  chainId={Number(selectedSucker.peerChainId) as JBChainId}
+                  chainId={selectedChainId}
                   height={16}
                   width={16}
                 />
@@ -280,13 +252,13 @@ export function PayTab({
         placeholder="Add a note... (optional)"
       />
       <PayActionButton
-        amountA={preparedAmountA}
-        amountB={preparedAmountB}
-        paymentToken={selectedToken}
+        receiveAmountBigInt={receiveAmountBigInt}
         walletBalance={balances}
-        memo={memo}
-        hasStarted={hasStarted}
-        disabled={!amountA || parseFloat(amountA) === 0 || isQuoteLoading}
+        disabled={
+          !Number(payAmount)
+          || isPayPreviewLoading
+          || isPayAmountDebouncing
+        }
       />
     </div>
   );

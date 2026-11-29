@@ -4,7 +4,7 @@ import {
   JBChainId,
   jbTerminalStoreAbi,
   JBVersion,
-} from "juice-sdk-core";
+} from "@bananapus/nana-sdk-core";
 import { useReadContract } from "wagmi";
 
 export function useReclaimableSurplus(params: {
@@ -37,6 +37,9 @@ export function useReclaimableSurplus(params: {
             BigInt(currencyId),
           ]
         : undefined,
+    query: {
+      refetchInterval: 40_000, // refetch every 40 seconds
+    }
   });
 
   const afterFees = raw ? applyNanaFee(raw) : undefined;

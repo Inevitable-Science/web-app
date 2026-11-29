@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 
 type ChainId = 1 | 10 | 8453 | 42161;
@@ -139,6 +140,7 @@ export async function GET(req: Request) {
         });
       }
     } catch (err) {
+      Sentry.captureException(err);
       return NextResponse.json(
         { error: "Error fetching data" },
         { status: 500 }
@@ -154,7 +156,10 @@ export async function GET(req: Request) {
     );
     const priceJson = await priceRes.json();
     ethPrice = priceJson.ethereum.usd;
-  } catch {}
+  } catch (err) {
+    // TVL silently falls back to $0 without a price
+    Sentry.captureException(err);
+  }
 
   const usdTvl = totalBalance * ethPrice;
 

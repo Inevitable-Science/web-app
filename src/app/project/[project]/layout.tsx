@@ -1,6 +1,6 @@
+import { preload } from "react-dom";
 import { LegacyProjectProvider } from "@/store/LegacyProjectContext";
 
-import { headers } from "next/headers";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { fetchDaoData } from "@/lib/helpers/fetchDaoData";
@@ -18,22 +18,21 @@ export const revalidate = 900; // Revalidate every 15 minutes
 
 export function truncateDescription(s: string): string {
   if (!s?.trim()) return "";
-  
+
   const words = s.trim().split(/\s+/); // handles all whitespace
   if (words.length <= 25) return s.trim();
-  
-  return `${words.slice(0, 25).join(" ")}...`;
-};
 
-export async function generateMetadata({ params }: {
-  params: Promise<{ project: string }>
+  return `${words.slice(0, 25).join(" ")}...`;
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ project: string }>;
 }): Promise<Metadata> {
   const { project } = await params;
 
-  const headersList = await headers();
-  const host = headersList.get("host");
-  const proto = headersList.get("x-forwarded-proto") || "http";
-  const origin = `${proto}://${host}`;
+  const origin = metadata.siteUrl;
 
   const fullPath = `/project/${project}`;
   const url = new URL(fullPath, origin);
@@ -41,7 +40,7 @@ export async function generateMetadata({ params }: {
   const daoData = await fetchDaoData(project);
   if (!daoData) return notFoundMetadata;
 
-  const pageDescription = daoData.description 
+  const pageDescription = daoData.description
     ? truncateDescription(daoData.description)
     : metadata.description;
 
@@ -73,10 +72,18 @@ export async function generateMetadata({ params }: {
   };
 }
 
-export default async function ProjectLayout({ children, params }: {
+export default async function ProjectLayout({
+  children,
+  params,
+}: {
   children: ReactNode;
   params: Promise<{ project: string }>;
 }) {
+  preload("https://cdn.inevitable.science/static/img/dao_landing.webp", {
+    as: "image",
+    fetchPriority: "high",
+  });
+
   const { project } = await params;
 
   const daoData = await fetchDaoData(project);

@@ -12,19 +12,21 @@ import {
   useBendystrawQuery,
   useJBChainId,
   useJBContractContext,
-} from "juice-sdk-react";
+  useJBTokenContext,
+} from "@bananapus/nana-sdk-react";
 import Image from "next/image";
 import { useMemo, useState } from "react";
 import { Address, formatUnits } from "viem";
 import { EthereumAddress } from "@/components/EthereumAddress";
 import { useRevnetDataStore } from "@/store/RevnetDataContext";
-import { JB_CHAINS } from "juice-sdk-core";
+import { JB_CHAINS } from "@bananapus/nana-sdk-core";
 
 export function Header() {
   const project = useRevnetDataStore((state) => state.project);
   const dailyTotals = useRevnetDataStore((state) => state.dailyTotals);
-  const { metadata } = useJBProjectMetadataContext();
   const { projectId, version } = useJBContractContext();
+  const { metadata } = useJBProjectMetadataContext();
+  const { token } = useJBTokenContext();
   const chainId = useJBChainId();
 
   const { data: operator, isLoading } = useBendystrawQuery(
@@ -67,6 +69,7 @@ export function Header() {
     return `+${Math.abs(percentage).toFixed(2)}`;
   }, [dailyTotals, loadTimestamp]);
 
+  const symbol = token.data?.symbol;
   const {
     name: projectName,
     logoUri,
@@ -113,7 +116,7 @@ export function Header() {
                 <Image
                   src="https://cdn.inevitable.science/static/img/branding/logo.svg"
                   alt="placeholder header image"
-                  className="h-16 w-auto"
+                  className="h-12 sm:h-16 w-auto"
                   width={1800}
                   height={1200}
                 />
@@ -125,24 +128,15 @@ export function Header() {
       <div className="ctWrapper mb-4 flex flex-col items-start gap-2 sm:mb-6">
         <div className="mx-4">
           {logoUri ? (
-            <>
-              <Image
-                src={ipfsUriToGatewayUrl(logoUri)}
-                className="border-background block overflow-hidden rounded-xl border-[3px] sm:hidden"
-                alt={"Project Logo"}
-                width={120}
-                height={120}
-              />
-              <Image
-                src={ipfsUriToGatewayUrl(logoUri)}
-                className="border-background block hidden overflow-hidden rounded-2xl border-4 sm:block"
-                alt={"Project Logo"}
-                width={144}
-                height={144}
-              />
-            </>
+            <Image
+              src={ipfsUriToGatewayUrl(logoUri)}
+              className="border-background size-[120px] sm:size-[144px] overflow-hidden rounded-2xl border-4"
+              alt={"Project Logo"}
+              width={144}
+              height={144}
+            />
           ) : (
-            <div className="flex h-36 w-36 items-center justify-center rounded bg-(--card)">
+            <div className="flex size-[120px] sm:size-[144px] items-center justify-center rounded bg-(--card)">
               <Image
                 src="https://cdn.inevitable.science/static/img/branding/icon.svg"
                 alt={"Inevitable Logo"}
@@ -155,10 +149,10 @@ export function Header() {
 
         <div className="w-full">
           <div className="mb-6 flex flex-wrap items-baseline gap-2 text-sm">
-            {projectName ? (
-              <h1 className="text-2xl font-light sm:text-3xl">{projectName}</h1>
-            ) : (
+            {(metadata.isLoading || (!projectName && token.isLoading)) ? (
               <div className="activeSkeleton h-[36px] w-[130px] rounded-lg opacity-70" />
+            ) : (
+              <h1 className="text-2xl font-light sm:text-3xl">{projectName || token.data?.name || (symbol ? `$${symbol}` : "Unnamed Project")}</h1>
             )}
             {twitter && (
               <h5 className="text-cerulean text-base">

@@ -1,60 +1,62 @@
-import { useEffect, useState } from "react";
 import Image from "next/image";
+import { useDebounce } from "use-debounce";
+import { formatUnits, parseUnits } from "viem";
+import { useAccount, useReadContract } from "wagmi";
 import {
-  useBendystrawQuery,
+  getJBContractAddress,
+  JB_TOKEN_DECIMALS,
+  JBCoreContracts,
+  jbMultiTerminalAbi
+} from "@bananapus/nana-sdk-core";
+import {
+  cashOutProtocolFee,
+  slippageFloor
+} from "@bananapus/nana-sdk-core/v6/cash-out";
+import {
   useJBContractContext,
   useJBTokenContext,
   useSuckersUserTokenBalance,
-} from "juice-sdk-react";
-import { truncateNumber } from "@/lib/utils";
-import { WithdrawActionButton } from "./WithdrawActionButton";
-import { useRevnetDataStore } from "@/store/RevnetDataContext";
-import { WithdrawSelector } from "./WithdrawSelector";
+} from "@bananapus/nana-sdk-react";
 import { ChainLogo } from "@/components/ChainLogo";
-import { useProjectBaseToken } from "@/hooks/useProjectBaseToken";
-import { SuckerGroupDocument } from "@/generated/graphql";
-import { getProjectsReclaimableSurplus } from "@/lib/reclaimableSurplus";
-import { Button } from "@/components/ui/button";
 import { PayInput } from "@/components/PayInput";
-import { useReclaimableSurplus } from "@/hooks/useReclaimableSurplus";
-import { formatUnits, parseUnits } from "viem";
-import { JB_TOKEN_DECIMALS } from "juice-sdk-core";
-import { useDebounce } from "use-debounce";
+import { Button } from "@/components/ui/button";
+import { useProjectBaseToken } from "@/hooks/useProjectBaseToken";
+import { truncateNumber } from "@/lib/utils";
+import { useRevnetDataStore } from "@/store/RevnetDataContext";
+import { WithdrawActionButton } from "./WithdrawActionButton";
+import { WithdrawSelector } from "./WithdrawSelector";
+import {
+  selectSurplusForChain,
+  useTransactionCardStore,
+} from "../TransactionCardStore";
 
-export interface Surplus {
-  projectId: number;
-  value: string;
-  currencyId: number;
-  decimals: number;
-  chainId: number;
-  version: number;
-  tokenDecimals: 18;
-}
 
 export function WithdrawTab() {
-  const project = useRevnetDataStore((state) => state.project);
   const selectedSucker = useRevnetDataStore((state) => state.selectedSucker);
   const { peerChainId: selectedChain, projectId: activeProjectId } =
     selectedSucker;
 
-  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const withdrawAmount = useTransactionCardStore((state) => state.withdrawAmount);
+  const setWithdrawAmount = useTransactionCardStore((state) => state.setWithdrawAmount);
   const [debouncedWithdrawAmount] = useDebounce(withdrawAmount, 600);
 
-  const [surpluses, setSurpluses] = useState<Surplus[] | null>(null);
+  // Surpluses are fetched once in TransactionCardProvider
+  const surplus = useTransactionCardStore(selectSurplusForChain(selectedChain));
+
+  const { address } = useAccount();
 
   const { version } = useJBContractContext();
   const { token } = useJBTokenContext();
-
-  // Project Base Token
   const baseToken = useProjectBaseToken();
-  const receiveTokenAddress = baseToken.tokenMap[selectedChain].token;
 
   // Token Balances
-  const balanceQuery = useSuckersUserTokenBalance();
-  const currentChainBalObj = balanceQuery?.data?.find(
-    (tkn) => tkn.chainId === selectedChain
-  )?.balance;
-  const currentChainBalanceBigInt = currentChainBalObj?.value ?? 0n;
+  const { 
+    data: balances, 
+    isLoading: isBalancesLoading
+  } = useSuckersUserTokenBalance();
+  const currentChainBalOBJ = balances?.find((token) => token.chainId === selectedChain)
+    ?.balance;
+  const currentChainBalanceBigInt = currentChainBalOBJ?.value ?? 0n;
 
   const projectTokenDecimals = token?.data?.decimals || JB_TOKEN_DECIMALS;
   const withdrawAmountBigInt = parseUnits(withdrawAmount, projectTokenDecimals); // preserve for instant UI changes
@@ -65,57 +67,58 @@ export function WithdrawTab() {
   ); // use only for state within hook
   const isDebouncing = debouncedWithdrawAmount !== withdrawAmount;
 
-  const surplus = surpluses?.find((s) => s.chainId === selectedChain) || null;
   const zeroSurplusValue = Number(surplus?.value ?? 0) == 0;
 
-  const { data: suckerGroupData } = useBendystrawQuery(
-    SuckerGroupDocument,
-    { id: project.suckerGroupId ?? "" },
-    { enabled: !!project.suckerGroupId }
-  );
+  const receiveTokenAddress = baseToken.tokenMap[selectedChain].token;
 
-  useEffect(() => {
-    const fetchSurpluses = async () => {
-      const surpluses = await getProjectsReclaimableSurplus(
-        suckerGroupData?.suckerGroup?.projects?.items || []
-      );
-      setSurpluses(surpluses);
-    };
+  const quoteCashOutCount =
+    withdrawAmountBigIntDB > currentChainBalanceBigInt
+      ? currentChainBalanceBigInt
+      : withdrawAmountBigIntDB;
 
-    fetchSurpluses();
-  }, []);
-
-  const { data: reclaimableAmount, isLoading } = useReclaimableSurplus({
+  const { data: cashOutPreview, isLoading: isCashOutPreviewLoading } = useReadContract({
+    abi: jbMultiTerminalAbi,
+    address: getJBContractAddress(JBCoreContracts.JBMultiTerminal, version, selectedChain), // must match handleWithdraw
     chainId: selectedChain,
-    projectId: activeProjectId,
-    tokenAmount: withdrawAmountBigIntDB || undefined,
-    version,
-    decimals: baseToken.decimals,
-    currencyId: surplus?.currencyId ?? 1,
+    functionName: "previewCashOutFrom",
+    args: address && quoteCashOutCount
+      ? [
+          address,             // holder
+          activeProjectId,     // projectId
+          quoteCashOutCount,   // cashOutCount
+          receiveTokenAddress, // tokenToReclaim
+          address,             // beneficiary
+          "0x0",               // metadata (must match handleWithdraw)
+        ]
+      : undefined,
+    query: {
+      enabled: !!address && !!quoteCashOutCount,
+      refetchInterval: 40_000, // refetch every 40 seconds
+    },
   });
 
-  const { data: maxWithdrawAmount } = useReclaimableSurplus({
-    chainId: selectedChain,
-    projectId: activeProjectId,
-    tokenAmount: currentChainBalanceBigInt || undefined,
-    version,
-    decimals: baseToken.decimals,
-    currencyId: surplus?.currencyId ?? 1,
-  });
+  // outputs: [ruleset, reclaimAmount, cashOutTaxRate, hookSpecifications]
+  const previewReclaimAmount = cashOutPreview?.[1] ?? 0n;
+  const previewCashOutTaxRate = cashOutPreview?.[2] ?? 0n; // of 10_000
 
-  const receiveAmount = formatUnits(
-    reclaimableAmount ?? 0n,
-    baseToken.decimals
-  );
-  const maxReceiveAmount = formatUnits(
-    maxWithdrawAmount ?? 0n,
-    baseToken.decimals
-  );
+  // Fees: the REV fee (2.5% of tokens) is handled by the revnet data hook, so it is
+  // already reflected in the preview. previewCashOutFrom is gross of the JB terminal
+  // fee, so deduct it here with the exact contract math (reclaimAmount / 40 when taxed).
+  // feeFreeSurplus omitted -> untaxed cash outs are quoted fee-free.
+  const cashOutQuoteBigInt =
+    previewReclaimAmount -
+    cashOutProtocolFee({
+      reclaimAmount: previewReclaimAmount,
+      cashOutTaxRate: previewCashOutTaxRate,
+    });
 
-  const receiveAmountString =
-    withdrawAmountBigInt > currentChainBalanceBigInt
-      ? truncateNumber(maxReceiveAmount)
-      : truncateNumber(receiveAmount);
+  // Account for slippage (1%)
+  const cashOutQuoteMinBigInt = slippageFloor(cashOutQuoteBigInt);
+  
+  // Final quote: REV Fee + JB Protocol Fee + Slippage
+  const cashOutQuoteString = truncateNumber(
+    formatUnits(cashOutQuoteMinBigInt, baseToken.decimals)
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -128,26 +131,18 @@ export function WithdrawTab() {
             </p>
             <PayInput
               value={withdrawAmount}
-              onChangeFunction={(value) => {
-                if (value.startsWith("-")) {
-                  setWithdrawAmount("0");
-                  return;
-                }
-
-                setWithdrawAmount(value);
-                return;
-              }}
+              onChangeFunction={setWithdrawAmount}
               disabled={zeroSurplusValue || currentChainBalanceBigInt === 0n}
             />
           </div>
-          <div className="flex flex-col items-end gap-1">
-            <WithdrawSelector suckersBalance={balanceQuery.data} />
+          <div className="flex flex-col items-end gap-0.5">
+            <WithdrawSelector suckersBalance={balances} />
             <div className="text-muted-foreground flex w-[130px] items-center justify-end gap-1 text-right text-sm font-light text-nowrap select-none">
               Balance:{" "}
-              {balanceQuery.isLoading ? (
+              {isBalancesLoading ? (
                 <div className="activeSkeleton h-[17px] w-[32px] rounded-md opacity-30" />
               ) : (
-                truncateNumber(currentChainBalObj?.format() ?? 0, true)
+                truncateNumber(currentChainBalOBJ?.format() ?? 0, true)
               )}
             </div>
           </div>
@@ -160,42 +155,48 @@ export function WithdrawTab() {
               YOU RECEIVE{" "}
               {withdrawAmountBigInt > currentChainBalanceBigInt && "MAX"}
             </p>
-            {(isLoading || isDebouncing) && Number(withdrawAmount) ? ( // Prevents skeleton when withdrawAmount is falsy (0)
+            {(isCashOutPreviewLoading || isDebouncing) && Number(withdrawAmount) ? ( // Prevents skeleton when withdrawAmount is falsy (0)
               <div className="activeSkeleton mt-[2px] h-[30px] w-[130px] rounded-lg opacity-30" />
             ) : (
               // show placeholder "0.00" when no withdraw amount is inputted
               <PayInput
-                value={withdrawAmount ? receiveAmountString : ""}
+                value={withdrawAmount ? cashOutQuoteString : ""}
                 disabled
               />
             )}
           </div>
-          <div className="bg-grey-450 flex w-fit min-w-fit items-center justify-end gap-1 rounded-full py-1 pr-2 pl-1.5">
-            <div className="flex items-end">
-              {baseToken.isNative ? (
-                <ChainLogo chainId={1} height={24} width={24} />
-              ) : (
-                <Image
-                  className="min-h-[24px] min-w-[24px] rounded-full"
-                  src={
-                    "https://cdn.inevitable.science/static/img/logo/usdc.svg"
-                  }
-                  alt={`USDC Token Logo`}
-                  width={24}
-                  height={24}
-                  style={{
-                    minWidth: 24,
-                    minHeight: 24,
-                    flexShrink: 0,
-                  }}
-                />
-              )}
+          <div className="flex flex-col items-end">
+            <div className="bg-grey-450 flex w-fit min-w-fit items-center justify-end gap-1 rounded-full py-1 pr-2 pl-1.5">
+              <div className="flex items-end">
+                {baseToken.isNative ? (
+                  <ChainLogo chainId={1} height={24} width={24} />
+                ) : (
+                  <Image
+                    className="min-h-[24px] min-w-[24px] rounded-full"
+                    src={
+                      "https://cdn.inevitable.science/static/img/logo/usdc.svg"
+                    }
+                    alt={`USDC Token Logo`}
+                    width={24}
+                    height={24}
+                    style={{
+                      minWidth: 24,
+                      minHeight: 24,
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
 
-              <div className="border-grey-450 bg-grey-450 -mb-[4px] -ml-2.5 h-fit w-fit rounded-full border-[1.5px] shadow-md">
-                <ChainLogo chainId={selectedChain} height={16} width={16} />
+                <div className="border-grey-450 bg-grey-450 -mb-[4px] -ml-2.5 h-fit w-fit rounded-full border-[1.5px] shadow-md">
+                  <ChainLogo chainId={selectedChain} height={16} width={16} />
+                </div>
               </div>
+              <p className="text-lg font-light">{baseToken.symbol}</p>
             </div>
-            <p className="text-lg font-light">{baseToken.symbol}</p>
+
+            <div className="text-muted-foreground flex w-[130px] items-center justify-end gap-1 text-right text-sm font-light text-nowrap select-none">
+              Slippage: 1%
+            </div>
           </div>
         </div>
       </div>
@@ -222,11 +223,8 @@ export function WithdrawTab() {
       </div>
 
       <WithdrawActionButton
-        withdrawAmount={withdrawAmountBigInt}
-        tokenBalance={currentChainBalanceBigInt}
-        minTokensReturned={reclaimableAmount}
-        receiveTokenAddress={receiveTokenAddress}
-        isTokensReturnedLoading={isDebouncing || isLoading}
+        minTokensReturned={cashOutQuoteMinBigInt}
+        disabled={isDebouncing || isCashOutPreviewLoading}
       />
     </div>
   );

@@ -2,63 +2,56 @@ import Image from "next/image";
 import Link from "next/link";
 
 import ExploreButton from "@/components/home/ExploreButton";
+import HeroVideo from "@/components/home/HeroVideo";
 import ArticleCarousel from "@/components/home/ArticleCarousel";
 import DaosGrid from "@/components/home/DaosGrid";
 import AuctionComponent from "@/components/home/AuctionComponent";
 
 import { Button } from "@/components/ui/button";
-import { headers } from "next/headers";
 import type { Metadata } from "next";
-import { metadata } from "@/lib/metadata";
+import { metadata as siteMetadata } from "@/lib/metadata";
 import { ArrowRight } from "lucide-react";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const headersList = await headers();
-  const host = headersList.get("host");
-  const proto = headersList.get("x-forwarded-proto") || "http";
-  const origin = `${proto}://${host}`;
+const url = new URL("/", siteMetadata.siteUrl);
 
-  const fullPath = "/";
-  const url = new URL(fullPath, origin);
-
-  return {
+export const metadata: Metadata = {
+  title: "Inevitable Science | Home",
+  description: siteMetadata.description,
+  alternates: {
+    canonical: url,
+  },
+  openGraph: {
     title: "Inevitable Science | Home",
-    description: metadata.description,
-    alternates: {
-      canonical: url,
-    },
-    openGraph: {
-      title: "Inevitable Science | Home",
-      description: metadata.description,
-      siteName: metadata.siteName,
-      images: [
-        {
-          url: "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
-          width: 700,
-          height: 370,
-          alt: "Inevitable preview image",
-        },
-      ],
-      url: url,
-      type: "website",
-    },
-    twitter: {
-      title: "Inevitable Science | Home",
-      description: metadata.description,
-      card: "summary_large_image",
-      images: [
-        "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
-      ],
-    },
-  };
-}
+    description: siteMetadata.description,
+    siteName: siteMetadata.siteName,
+    images: [
+      {
+        url: "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
+        width: 700,
+        height: 370,
+        alt: "Inevitable preview image",
+      },
+    ],
+    url: url,
+    type: "website",
+  },
+  twitter: {
+    title: "Inevitable Science | Home",
+    description: siteMetadata.description,
+    card: "summary_large_image",
+    images: [
+      "https://cdn.inevitable.science/static/img/branding/seo_banner.png",
+    ],
+  },
+};
 
 export default function Page() {
   return (
     <div>
       {/*<div className="bg-[url('/assets/img/home_landing.webp')] bg-cover bg-position-[calc(50%+80px)_center] sm:bg-center relative h-[500px] sm:h-[110vh] w-full overflow-hidden mask-[linear-gradient(to_bottom,black_0%,black_90%,transparent_100%)]">*/}
       <div className="relative h-[500px] w-full overflow-hidden mask-[linear-gradient(to_bottom,black_0%,black_90%,transparent_100%)] sm:h-[110vh]">
-        {/* Fallback Image - optimal for slower networks */}
+        
+        {/* Fallback Image - optimal for slower networks - redundant */}
         <img
           src="https://cdn.inevitable.science/static/img/layout/vid_first_frame.webp"
           alt="Landing Video"
@@ -66,20 +59,7 @@ export default function Page() {
         />
 
         {/* Background Video */}
-        <video
-          className="absolute inset-0 h-full w-full object-cover object-[calc(50%+80px)_center] sm:object-center"
-          preload="auto"
-          autoPlay
-          loop
-          muted
-          playsInline
-        >
-          <source
-            src="https://cdn.inevitable.science/static/img/layout/home_hero_main.mp4"
-            type="video/mp4"
-          />
-          Your browser does not support the video tag.
-        </video>
+        <HeroVideo />
 
         <div className="absolute bottom-[40px] z-10 flex w-full flex-col gap-38 sm:bottom-[25vh]">
           <div className="mx-auto flex max-w-full flex-col gap-4 px-[24px] sm:w-[1600px]">

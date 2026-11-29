@@ -5,8 +5,8 @@ import {
   JBRulesetData,
   JBRulesetMetadata,
   ReservedPercent,
-} from "juice-sdk-core";
-import { useNativeTokenSurplus } from "juice-sdk-react";
+} from "@bananapus/nana-sdk-core";
+import { useNativeTokenSurplus } from "@bananapus/nana-sdk-react";
 import { useMemo, useState, useEffect } from "react";
 import { useCountdownToDate } from "@/hooks/useCountdownToDate";
 import { useFormatDaysAndHours } from "@/hooks/useFormatDuration";
@@ -240,7 +240,7 @@ export function NetworkDetailsTable() {
                 Cycle{" "}
                 {(selectedStageIdx !== null && allRulesets) 
                   ? `${selectedStageIdx + 1}/${allRulesets.length}`
-                  : <div className="activeSkeleton h-4 w-8 rounded-sm" /> 
+                  : <span className="activeSkeleton h-4 w-8 rounded-sm" /> 
                 }
               </p>
               <h3 className="text-xl">

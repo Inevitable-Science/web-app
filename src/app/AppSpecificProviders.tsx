@@ -1,12 +1,36 @@
 "use client";
 
 import { wagmiConfig } from "@/lib/wagmiConfig";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import * as Sentry from "@sentry/nextjs";
+import {
+  MutationCache,
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { ConnectKitProvider } from "connectkit";
 import * as React from "react";
 import { WagmiProvider } from "wagmi";
 
-const queryClient = new QueryClient();
+// Report every failed query/mutation (including wagmi reads) in one place.
+const queryClient = new QueryClient({
+  queryCache: new QueryCache({
+    onError: (err, query) => {
+      Sentry.captureException(err, {
+        tags: { source: "react-query" },
+        extra: { queryKey: query.queryKey },
+      });
+    },
+  }),
+  mutationCache: new MutationCache({
+    onError: (err, _vars, _ctx, mutation) => {
+      Sentry.captureException(err, {
+        tags: { source: "react-query-mutation" },
+        extra: { mutationKey: mutation.options.mutationKey },
+      });
+    },
+  }),
+});
 
 export function AppSpecificProviders({
   children,

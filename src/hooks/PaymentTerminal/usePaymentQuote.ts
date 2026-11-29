@@ -1,4 +1,5 @@
 "use client";
+import * as Sentry from "@sentry/nextjs";
 
 import { useToast } from "@/components/ui/use-toast";
 import { Token } from "@/lib/token";
@@ -11,12 +12,12 @@ import {
   JB_TOKEN_DECIMALS,
   JBChainId,
   USD_CURRENCY_ID,
-} from "juice-sdk-core";
+} from "@bananapus/nana-sdk-core";
 import {
   useJBContractContext,
   useJBRulesetContext,
   useJBTokenContext,
-} from "juice-sdk-react";
+} from "@bananapus/nana-sdk-react";
 import { formatUnits, parseUnits } from "viem";
 import { useCurrencyPrice } from "./useCurrencyPrice";
 import { useProjectBaseToken } from "../useProjectBaseToken";
@@ -67,6 +68,7 @@ export function usePaymentQuote(chainId: JBChainId) {
         ),
       };
     } catch (err) {
+      Sentry.captureException(err);
       toast({
         variant: "destructive",
         title: "Error",
@@ -106,6 +108,7 @@ export function usePaymentQuote(chainId: JBChainId) {
 
       return formatUnits(converted.amount, converted.decimals);
     } catch (err) {
+      Sentry.captureException(err);
       toast({
         variant: "destructive",
         title: "Error",

@@ -1,8 +1,8 @@
+import { preload } from "react-dom";
 import { JBProjectProviderRoot } from "@/store/JBProjectProviders";
 import { notFound } from "next/navigation";
 import { ProjectQuery } from "@/generated/graphql";
 import { RevnetDataProvider } from "@/store/RevnetDataContext";
-import { headers } from "next/headers";
 import { Metadata } from "next";
 import { parseSlug, resolveIpfsLogo } from "./ProjectHelpers";
 import { fetchDaoData } from "@/lib/helpers/fetchDaoData";
@@ -21,24 +21,25 @@ interface Props {
   params: Promise<{ slug?: string }>;
 }
 
+export type SlugConfig = ReturnType<typeof parseSlug>;
+
+export const revalidate = 300;
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const headersList = await headers();
-  const host = headersList.get("host");
-  const proto = headersList.get("x-forwarded-proto") || "http";
-  const origin = `${proto}://${host}`;
+  const origin = metadata.siteUrl;
 
   const fullPath = `/${decodeURIComponent(slug || "")}`;
   const url = new URL(fullPath, origin);
 
-  let config;
+  let config: SlugConfig | null = null;
   let projectData: ProjectQuery["project"] | null = null;
   try {
     config = parseSlug(slug); // throws if invalid
     projectData = await fetchProjectData({
       projectId: Number(config.projectId),
       chainId: config.chainId,
-      version: config.version
+      version: config.version,
     });
   } catch (err) {
     console.error(err);
@@ -81,9 +82,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function RevnetPageLayout({ children, params }: Props) {
+  preload("https://cdn.inevitable.science/static/img/dao_landing.webp", {
+    as: "image",
+    fetchPriority: "high",
+  });
+
   const { slug } = await params;
 
-  let config: ReturnType<typeof parseSlug>;
+  let config: SlugConfig | null = null;
   try {
     config = parseSlug(slug);
 
@@ -96,7 +102,7 @@ export default async function RevnetPageLayout({ children, params }: Props) {
   const project = await fetchProjectData({
     projectId: Number(config.projectId),
     chainId: config.chainId,
-    version: config.version
+    version: config.version,
   });
 
   if (!slug || !config || !project) {
@@ -106,9 +112,10 @@ export default async function RevnetPageLayout({ children, params }: Props) {
   const daoData = project.name ? await fetchDaoData(project.name) : null;
   const tokenName = daoData?.nativeToken.name;
 
-  const treasuryPromise = (daoData && project.name)
-    ? fetchTreasuryData(project.name)
-    : Promise.resolve(null);
+  const treasuryPromise =
+    daoData && project.name
+      ? fetchTreasuryData(project.name)
+      : Promise.resolve(null);
 
   const tokenPromise = tokenName
     ? fetchTokenData(tokenName)

@@ -1,10 +1,12 @@
 "use client";
+import { captureRevertedTx } from "@/lib/sentry";
+import * as Sentry from "@sentry/nextjs";
 import { useMemo, useState } from "react";
-import { jbMultiTerminalAbi, NATIVE_TOKEN } from "juice-sdk-core";
+import { jbMultiTerminalAbi, NATIVE_TOKEN } from "@bananapus/nana-sdk-core";
 import {
   useJBContractContext,
   useJBProjectMetadataContext,
-} from "juice-sdk-react";
+} from "@bananapus/nana-sdk-react";
 
 import {
   useAccount,
@@ -168,6 +170,7 @@ export function PayActionButton({
         if (paymentStatus.status === "success") {
           successToast();
         } else {
+          captureRevertedTx("pay-ivx", paymentStatus, selectedSucker.peerChainId);
           failureToast();
         }
       } else {
@@ -215,10 +218,12 @@ export function PayActionButton({
         if (paymentStatus.status === "success") {
           successToast();
         } else {
+          captureRevertedTx("pay-ivx", paymentStatus, targetChainId);
           failureToast();
         }
       }
     } catch (err) {
+      Sentry.captureException(err);
       console.error("Payment failed:", err);
     }
   };

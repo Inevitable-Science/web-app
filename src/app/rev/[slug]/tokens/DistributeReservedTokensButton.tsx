@@ -1,8 +1,10 @@
 "use client";
+import { captureRevertedTx } from "@/lib/sentry";
+import * as Sentry from "@sentry/nextjs";
 import { ButtonWithWallet } from "@/components/ButtonWithWallet";
 import { useToast } from "@/components/ui/use-toast";
-import { jbControllerAbi, SuckerPair } from "juice-sdk-core";
-import { useJBContractContext } from "juice-sdk-react";
+import { jbControllerAbi, SuckerPair } from "@bananapus/nana-sdk-core";
+import { useJBContractContext } from "@bananapus/nana-sdk-react";
 import { useEffect, useState } from "react";
 import {
   useAccount,
@@ -36,7 +38,12 @@ export function DistributeReservedTokensButton({
 
   const { address } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const { isLoading, isSuccess, isError } = useWaitForTransactionReceipt({
+  const {
+    data: receipt,
+    isLoading,
+    isSuccess,
+    isError,
+  } = useWaitForTransactionReceipt({
     hash,
   });
   const { toast } = useToast();
@@ -51,7 +58,14 @@ export function DistributeReservedTokensButton({
     ) ?? false;
 
   useEffect(() => {
-    if (isSuccess) {
+    // wagmi treats a mined-but-reverted tx as success
+    if (isSuccess && receipt?.status === "reverted") {
+      captureRevertedTx("distribute-reserved-tokens", receipt, selectedChain);
+      toast({
+        title: "Failed To Distribute",
+        description: "Transaction reverted. Couldn't distribute reserved tokens.",
+      });
+    } else if (isSuccess) {
       toast({
         title: "Successfully Distributed",
         description: "Successfully distributed reserved tokens.",
@@ -79,6 +93,7 @@ export function DistributeReservedTokensButton({
 
       setHash(hash);
     } catch (err) {
+      Sentry.captureException(err);
       console.error(err);
     } finally {
       setIsPending(false);

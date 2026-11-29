@@ -1,4 +1,5 @@
 "use client";
+import * as Sentry from "@sentry/nextjs";
 import { RelayrPaymentSelect } from "@/components/RelayrPaymentSelect";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +23,7 @@ import {
   JBChainId,
   jbControllerAbi,
   JBCoreContracts,
-} from "juice-sdk-core";
+} from "@bananapus/nana-sdk-core";
 import {
   ChainPayment,
   RelayrPostBundleResponse,
@@ -30,7 +31,7 @@ import {
   useJBContractContext,
   useJBProjectMetadataContext,
   useSendRelayrTx,
-} from "juice-sdk-react";
+} from "@bananapus/nana-sdk-react";
 import { Pencil } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
@@ -150,9 +151,11 @@ export function EditMetadataDialog() {
         );
         const args = [BigInt(projectId), metadataUri] as const;
 
-        const gasEstimate = await getPublicClient(wagmiConfig, {
-          chainId,
-        }).estimateContractGas({
+        const publicClient = getPublicClient(wagmiConfig, { chainId });
+        if (!publicClient)
+          throw new Error(`No public client configured for chainId: ${chainId}`);
+
+        const gasEstimate = await publicClient.estimateContractGas({
           address: controller,
           abi: jbControllerAbi,
           functionName: "setUriOf",
@@ -185,6 +188,7 @@ export function EditMetadataDialog() {
           quote.payment_info[0]
       );
     } catch (e: any) {
+      Sentry.captureException(e);
       toast({
         variant: "destructive",
         title: "Error",
@@ -210,6 +214,7 @@ export function EditMetadataDialog() {
       });
       //onSuccess();
     } catch (e: any) {
+      Sentry.captureException(e);
       toast({
         variant: "destructive",
         title: "Error",

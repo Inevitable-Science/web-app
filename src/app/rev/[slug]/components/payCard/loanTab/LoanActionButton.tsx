@@ -1,18 +1,28 @@
 "use client";
+import { captureRevertedTx } from "@/lib/sentry";
 import * as Sentry from "@sentry/nextjs";
 import { ButtonWithWallet } from "@/components/ButtonWithWallet";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
+import { TOASTS } from "@/lib/toastMessages";
 import { useHasBorrowPermission } from "@/hooks/useHasBorrowPermission";
 import { useProjectBaseToken } from "@/hooks/useProjectBaseToken";
 import { formatNumber, formatWalletError, truncateNumber } from "@/lib/utils";
 import {
+  JB_CHAINS,
   JB_TOKEN_DECIMALS,
   JBChainId,
   jbPermissionsAbi,
   revLoansAbi,
-} from "juice-sdk-core";
-import { useJBContractContext, useJBTokenContext } from "juice-sdk-react";
+} from "@bananapus/nana-sdk-core";
+import {
+  getBorrowableAmount,
+  loanOpeningAmounts,
+  MAX_PREPAID_FEE_PERCENT,
+  MIN_PREPAID_FEE_PERCENT,
+  REVLOANS_BURN_PERMISSION_ID,
+} from "@bananapus/nana-sdk-core/v6";
+import { useJBContractContext, useJBTokenContext } from "@bananapus/nana-sdk-react";
 import { useEffect, useState } from "react";
 import { formatUnits, parseUnits } from "viem";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
@@ -31,34 +41,41 @@ import { useRevnetDataStore } from "@/store/RevnetDataContext";
 import { useLoanFeeData } from "@/hooks/useLoanFeeData";
 import { ConnectKitButton } from "connectkit";
 import { primaryPayButtonClass } from "../payTab/PayActionButton";
+import { useTransactionCardStore } from "../TransactionCardStore";
+import { ExternalLink } from "lucide-react";
+import EtherscanLink from "@/components/EtherscanLink";
 
+// Max drop from the quoted gross debt we accept before borrowFrom reverts (1%).
+const LOAN_SLIPPAGE_BPS = 100n;
 
-export type BorrowStatus =
-  | ""
-  | "signing-permission"
-  | "rejected-permission"
-  | "signing-borrow"
-  | "rejected-borrow"
-  | "success";
 
 export function LoanActionButton({
   loanAmount,
-  collateralAmount,
   projectTokenBalance,
   isLoanAmountLoading,
 }: {
   loanAmount: bigint | undefined;
-  collateralAmount: string;
   projectTokenBalance: bigint;
   isLoanAmountLoading: boolean;
 }) {
-  const selectedSucker = useRevnetDataStore((state) => state.selectedSucker);
-  const [prepaidPercent, setPrepaidPercent] = useState(2.5);
+  const {
+    peerChainId: activeChainId,
+    projectId: activeProjectId
+  } = useRevnetDataStore((state) => state.selectedSucker);
 
-  const [borrowStatus, setBorrowStatus] = useState<BorrowStatus>("");
-  const [isBorrowing, setIsBorrowing] = useState(false);
-  const [userHasBorrowPerm, setUserHasBorrowPerm] = useState(false);
+  const collateralAmount = useTransactionCardStore((s) => s.collateralAmount);
+  const prepaidPercent = useTransactionCardStore((s) => s.prepaidPercent);
+  const setPrepaidPercent = useTransactionCardStore((s) => s.setPrepaidPercent);
+  const borrowStatus = useTransactionCardStore((s) => s.borrowStatus);
+  const setBorrowStatus = useTransactionCardStore((s) => s.setBorrowStatus);
+  const isBorrowing = useTransactionCardStore((s) => s.isBorrowing);
+  const setIsBorrowing = useTransactionCardStore((s) => s.setIsBorrowing);
+  const userHasBorrowPerm = useTransactionCardStore((s) => s.userHasBorrowPerm);
+  const setUserHasBorrowPerm = useTransactionCardStore(
+    (s) => s.setUserHasBorrowPerm
+  );
 
+  const [loanTxHash, setLoanTxHash] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [dialogStage, setDialogStage] = useState<
     "acknowledgement" | "feeStructure" | "transactions"
@@ -72,23 +89,22 @@ export function LoanActionButton({
   const baseToken = useProjectBaseToken();
 
   // Client Hooks
-  const publicClient = usePublicClient();
+  const publicClient = usePublicClient({ chainId: activeChainId });
   const { address, isConnected } = useAccount();
   const { writeContractAsync } = useWriteContract();
   const { toast } = useToast();
 
   // Sucker Derived Values
-  const { peerChainId: activeChainId, projectId: activeProjectId } =
-    selectedSucker;
   const projectTokenDecimals = token.data?.decimals ?? JB_TOKEN_DECIMALS;
-  const baseTokenAddress = baseToken.tokenMap[selectedSucker.peerChainId].token;
+  const baseTokenAddress = baseToken.tokenMap[activeChainId].token;
+  // v6 currency ids differ per chain, so use the selected chain's token info.
+  const chainTokenDecimals =
+    baseToken.tokenMap[activeChainId]?.decimals ?? baseToken.decimals;
+  const chainTokenCurrency =
+    baseToken.tokenMap[activeChainId]?.currency ?? baseToken.currency;
 
-  const {
-    revLoansContractAddress,
-    revDeployerFee,
-    resolvedPermissionsAddress,
-    revPrepaidFeePercent,
-  } = useLoanFeeData(activeChainId);
+  const { revLoansContractAddress, resolvedPermissionsAddress } =
+    useLoanFeeData(activeChainId);
 
   const userHasPermission = useHasBorrowPermission({
     address: address as `0x${string}`,
@@ -106,29 +122,44 @@ export function LoanActionButton({
     }
   }, [userHasPermission]);
 
-  const feeData = generateFeeData({
-    grossBorrowedEth: loanAmount
-      ? Number(formatUnits(loanAmount, baseToken.decimals))
-      : 0,
-    prepaidPercent,
-  });
+  // Prepaid source fee, out of 1,000 (25 = 2.5% ... 500 = 50%)
+  const feeBasisPoints = Math.round(prepaidPercent * 10);
+  const prepaidFeePercent = BigInt(feeBasisPoints);
+  const prepaidFeeInRange =
+    prepaidFeePercent >= MIN_PREPAID_FEE_PERCENT &&
+    prepaidFeePercent <= MAX_PREPAID_FEE_PERCENT;
 
-  const totalFixedFees =
-    (revDeployerFee ? Number(revDeployerFee) : 0) +
-    (revPrepaidFeePercent ? Number(revPrepaidFeePercent) : 0);
+  // v6 opening fees, using the contracts' floor-rounded math: 2.5% protocol
+  // fee + 1% $REV fee + the prepaid source fee, all taken from the gross debt.
+  const openingAmounts = loanOpeningAmounts({
+    grossBorrowAmount: loanAmount ?? 0n,
+    prepaidSourceFeePercent: prepaidFeeInRange
+      ? prepaidFeePercent
+      : MIN_PREPAID_FEE_PERCENT,
+  });
+  const fixedFeeRatio = loanAmount
+    ? Number(openingAmounts.protocolFee + openingAmounts.revFee) /
+      Number(loanAmount)
+    : undefined;
+
   const loanAmountNum = loanAmount
-    ? Number(formatUnits(loanAmount, baseToken.decimals))
+    ? Number(formatUnits(loanAmount, chainTokenDecimals))
     : 0;
-  const protocolFees = loanAmountNum * (totalFixedFees / 1000);
-  const prepaidAmount = (prepaidPercent / 100) * loanAmountNum;
-  const amountToWallet = loanAmountNum - protocolFees - prepaidAmount;
+  const amountToWallet = Number(
+    formatUnits(openingAmounts.netBorrowAmount, chainTokenDecimals)
+  );
+
+  const feeData = generateFeeData({
+    grossBorrowedEth: loanAmountNum,
+    prepaidPercent,
+    fixedLoanFee: fixedFeeRatio,
+  });
 
   const amountToWalletFormatted =
     amountToWallet < 1
       ? truncateNumber(amountToWallet)
       : formatNumber(amountToWallet, false);
 
-  const feeBasisPoints = Math.round(prepaidPercent * 10);
   const collateralBigInt = parseUnits(collateralAmount, projectTokenDecimals);
   const lessThanMinCollateral =
     collateralBigInt < parseUnits("0.001", projectTokenDecimals);
@@ -139,20 +170,32 @@ export function LoanActionButton({
   const displayYears = Math.floor(prepaidMonths / 12);
   const displayMonths = Math.round(prepaidMonths % 12);
 
+  // 1% slippage
+  const minBorrowAmount =
+    ((loanAmount ?? 0n) * (10_000n - LOAN_SLIPPAGE_BPS)) / 10_000n;
+
+  // Slippage does not account for fees. Account for them...
+  const minReceivedString = formatUnits(
+    loanOpeningAmounts({
+      grossBorrowAmount: minBorrowAmount,
+      prepaidSourceFeePercent: prepaidFeeInRange
+        ? prepaidFeePercent
+        : MIN_PREPAID_FEE_PERCENT,
+    }).netBorrowAmount,
+    chainTokenDecimals
+  );
+
   const handleBorrow = async () => {
     try {
       if (
         !publicClient ||
         !primaryNativeTerminal?.data ||
         !address ||
-        !resolvedPermissionsAddress
+        !resolvedPermissionsAddress ||
+        !loanAmount ||
+        !prepaidFeeInRange
       ) {
-        toast({
-          variant: "destructive",
-          title: "Client Error",
-          description:
-            "Couldn't start the borrow process, please refresh and try again.",
-        });
+        toast(TOASTS.loan.error.clientError);
         return;
       }
 
@@ -165,78 +208,118 @@ export function LoanActionButton({
             address: resolvedPermissionsAddress,
             abi: jbPermissionsAbi,
             functionName: "setPermissionsFor",
+            chainId: activeChainId,
             args: [
               address,
               {
                 operator: revLoansContractAddress,
                 projectId: activeProjectId,
-                permissionIds: [1],
+                // BURN_TOKENS only. Never ROOT (1): it gives REVLoans full
+                // operator power over the holder.
+                permissionIds: [REVLOANS_BURN_PERMISSION_ID],
               },
             ],
           });
-          await publicClient.waitForTransactionReceipt({ hash: txHash });
+          const txReceipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+
+          if (txReceipt.status === "reverted") {
+            captureRevertedTx("borrow-permission", txReceipt, activeChainId);
+            setBorrowStatus("rejected-permission");
+            toast(TOASTS.loan.error.permissionReverted);
+            return;
+          }
 
           setBorrowStatus("");
           setUserHasBorrowPerm(true);
         } catch (err) {
+          Sentry.captureException(err);
           setBorrowStatus("rejected-permission");
-          toast({
-            variant: "destructive",
-            title: "Permission Denied",
-            description:
-              "Permission was not granted. Please approve to proceed.",
-          });
           return;
         }
       }
 
+      // Re-read the borrowable amount onchain right before signing.
+      const { borrowableNow } = await getBorrowableAmount(publicClient, {
+        chainId: activeChainId,
+        revnetId: activeProjectId,
+        collateralCount: collateralBigInt,
+        decimals: BigInt(chainTokenDecimals),
+        currency: BigInt(chainTokenCurrency),
+      });
+
+      if (borrowableNow < minBorrowAmount) {
+        setBorrowStatus("rejected-borrow");
+        toast(TOASTS.loan.error.quoteChanged);
+        return;
+      }
+
       try {
         setBorrowStatus("signing-borrow");
-        await writeContractAsync({
+        const txHash = await writeContractAsync({
           abi: revLoansAbi,
           functionName: "borrowFrom",
           address: revLoansContractAddress,
           chainId: Number(activeChainId) as JBChainId,
           args: [
             activeProjectId,
-            {
+            /*{ v6 INTEGRATION remove
               token: baseTokenAddress,
               terminal: primaryNativeTerminal.data,
-            },
-            0n,
+            },*/
+            baseTokenAddress,
+            minBorrowAmount,
             collateralBigInt,
-            address as `0x${string}`,
-            BigInt(feeBasisPoints),
+            address,
+            prepaidFeePercent,
+            address
           ],
         });
 
+        const txReceipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+
+        if (txReceipt.status === 'reverted') {
+          captureRevertedTx("borrow", txReceipt, activeChainId);
+          setBorrowStatus("rejected-borrow");
+          toast(TOASTS.loan.error.borrowReverted);
+          return;
+        }
+
+        setLoanTxHash(txHash);
         setBorrowStatus("success");
-        toast({
-          variant: "destructive",
-          title: "Loan Created",
-          description: "Loan was successfully created",
-        });
+        toast(TOASTS.loan.success.loanCreated);
         return;
+        
       } catch (err) {
+        Sentry.captureException(err);
         setBorrowStatus("rejected-borrow");
-        toast({
-          variant: "destructive",
-          title: "Transaction Cancelled",
-          description: "Loan creation was cancelled by user",
-        });
+        toast(TOASTS.loan.error.borrowCancelled);
         return;
       }
     } catch (err) {
       Sentry.captureException(err);
       setBorrowStatus("rejected-borrow");
-      toast({
-        variant: "destructive",
-        title: "Borrow Failed",
-        description: formatWalletError(err),
-      });
+      toast(TOASTS.loan.error.borrowFailed(formatWalletError(err)));
     } finally {
       setIsBorrowing(false);
     }
+  };
+
+  const handleDialogToggle = (open: boolean) => {
+    if (!open && isBorrowing) return; // don't close mid-signature
+
+    // Reset on open, not on close - resetting on close flashes the other stage.
+    if (open) {
+      if (borrowStatus === "success") {
+        setBorrowStatus("");
+        setLoanTxHash(null);
+      }
+
+      if (dialogStage !== "acknowledgement") {
+        setDialogStage("feeStructure");
+      }
+    }
+
+    setIsModalOpen(open);
   };
 
   if (!isConnected) {
@@ -272,7 +355,7 @@ export function LoanActionButton({
   }
 
   return (
-    <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+    <Dialog open={isModalOpen} onOpenChange={handleDialogToggle}>
       <DialogTrigger asChild>
         <Button
           className={`shimmer ${primaryPayButtonClass}`}
@@ -293,10 +376,10 @@ export function LoanActionButton({
             <div className="background-color my-4 max-h-48 overflow-y-auto rounded-xl p-4 text-xs">
               <ul className="flex list-disc flex-col gap-0.5 pl-2">
                 <li>
-                  Your {formatNumber(collateralAmount, false)} $
-                  {token.data?.symbol} tokens will be burned as collateral
+                  Your {formatNumber(collateralAmount, false)}{" "}
+                  {token.data?.symbol} will be burned as collateral
                 </li>
-                <li>You will receive an NFT to reclaim them when repaying</li>
+                <li>You will receive an NFT to reclaim tokens when repaying</li>
                 <li>
                   After 10 years, loan is liquidated and collateral is lost
                 </li>
@@ -324,14 +407,24 @@ export function LoanActionButton({
               Please confirm the fee structure of the loan.
             </DialogDescription>
 
-            <div className="background-color my-4 overflow-y-auto rounded-xl p-4 text-sm">
-              <p>
-                Collateral Amount: {formatNumber(collateralAmount, false)} $
-                {token.data?.symbol}
-              </p>
-              <p>
-                You Receive: {amountToWalletFormatted} {baseToken.symbol}
-              </p>
+            <div className="background-color max-h-48 flex flex-col sm:flex-row sm:justify-between overflow-y-auto rounded-xl my-4 p-4 text-sm">
+              <div>
+                <p className="text-muted-foreground">
+                  Collateral:
+                </p>
+                <p className="text-lg">
+                  {formatNumber(collateralAmount, false)}{" "}
+                  {token.data?.symbol}
+                </p>
+              </div>
+              <div>
+                <p className="text-muted-foreground sm:text-right">
+                  Receive:
+                </p>
+                <p className="text-lg sm:text-right">
+                  ~{amountToWalletFormatted} {baseToken.symbol}
+                </p>
+              </div>
             </div>
 
             <div className="background-color my-4 overflow-y-auto rounded-xl px-4 py-2 text-xs">
@@ -339,11 +432,8 @@ export function LoanActionButton({
                 prepaidPercent={prepaidPercent}
                 setPrepaidPercent={setPrepaidPercent}
                 feeData={feeData}
-                grossBorrowedNative={
-                  loanAmount
-                    ? Number(formatUnits(loanAmount, baseToken.decimals))
-                    : 0
-                }
+                grossBorrowedNative={loanAmountNum}
+                fixedFeeRatio={fixedFeeRatio}
                 collateralAmount={collateralAmount}
                 tokenSymbol={baseToken.symbol}
                 collateralTokenSymbol={token.data?.symbol}
@@ -368,39 +458,96 @@ export function LoanActionButton({
 
         {dialogStage === "transactions" && (
           <>
-            <DialogTitle>Sign Transactions</DialogTitle>
+            <DialogTitle>
+              {borrowStatus === "success"
+                ? "Loan Created"
+                : "Sign Transactions"
+              }
+            </DialogTitle>
             <DialogDescription>
-              Sign the following transactions to open a new loan.
+              {borrowStatus === "success"
+                ? "Loan will apear in the about tab shortly."
+                : "Sign the following transactions to open a new loan."
+              }
             </DialogDescription>
 
-            <div className="background-color my-4 overflow-y-auto rounded-xl p-4 text-sm">
-              <p>
-                Collateral Amount: {formatNumber(collateralAmount, false)} $
-                {token.data?.symbol}
-              </p>
-              <p>Prepaid Percent: {prepaidPercent}%</p>
-              <p>
-                You Receive: {amountToWalletFormatted} {baseToken.symbol}
-              </p>
+
+            <div className="my-4">
+              <div className="background-color max-h-48 flex flex-col sm:flex-row sm:justify-between overflow-y-auto rounded-xl p-4 text-sm">
+                <div>
+                  <p className="text-muted-foreground">
+                    Collateral:
+                  </p>
+                  <p className="text-lg">
+                    {formatNumber(collateralAmount, false)}{" "}
+                    {token.data?.symbol}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground sm:text-right">
+                    Receive:
+                  </p>
+                  <p className="text-lg sm:text-right">
+                    ~{amountToWalletFormatted} {baseToken.symbol}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-row justify-between mt-1">
+                <p className="text-xs text-muted-foreground">
+                  Minimum Received
+                  <br/>
+                  <span className="text-white">
+                    {truncateNumber(minReceivedString, false)} {baseToken.symbol}
+                  </span>
+                </p>
+                <p className="text-xs text-muted-foreground text-right sm:block hidden">
+                  Prepaid Percent
+                  <br/>
+                  <span className="text-white">
+                    {prepaidPercent}%
+                  </span>
+                </p>
+              </div>
             </div>
 
-            <LoanStepper
-              currentStep={borrowStatus}
-              userHasPermission={userHasPermission ?? false}
-            />
+            <LoanStepper />
 
-            <div className="mt-6 flex justify-end space-x-2">
-              <DialogClose>Cancel</DialogClose>
-              <ButtonWithWallet
-                targetChainId={activeChainId}
-                onClick={handleBorrow}
-                className={"bg-cerulean hover:bg-cerulean"}
-                loading={isBorrowing}
-                disabled={!collateralAmount}
-              >
-                Open Loan
-              </ButtonWithWallet>
-            </div>
+            {loanTxHash && borrowStatus === "success" && (
+              <div className="mt-1 flex flex-row items-center justify-between">
+                <p className="text-xs text-muted-foreground">Transaction</p>
+                <EtherscanLink
+                  className="text-xs text-muted-foreground flex items-center gap-1"
+                  value={loanTxHash}
+                  chain={JB_CHAINS[activeChainId].chain}
+                  type="tx"
+                >
+                  {loanTxHash.slice(0, 6)}…{loanTxHash.slice(-4)}
+                  <ExternalLink className="h-3 w-3" />
+                </EtherscanLink>
+              </div>
+            )}
+
+            {borrowStatus === "success" ? (
+              <DialogClose className="!bg-cerulean w-full rounded-xl py-2.5 mt-2 text-sm font-semibold text-white transition-opacity hover:opacity-90">
+                Done
+              </DialogClose>
+            ) : (
+              <div className="mt-6 flex justify-end space-x-2">
+                <DialogClose disabled={isBorrowing}>
+                  Cancel
+                </DialogClose>
+                <ButtonWithWallet
+                  targetChainId={activeChainId}
+                  onClick={handleBorrow}
+                  className={"bg-cerulean hover:bg-cerulean"}
+                  loading={isBorrowing}
+                  disabled={!collateralAmount}
+                >
+                  {userHasBorrowPerm ? "Open Loan" : "Grant Permissions"}
+                  {isBorrowing && "..."}
+                </ButtonWithWallet>
+              </div>
+            )}
           </>
         )}
       </DialogContent>

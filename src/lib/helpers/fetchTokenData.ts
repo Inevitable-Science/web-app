@@ -1,10 +1,12 @@
+import * as Sentry from "@sentry/nextjs";
 import { TokenResponse, TokenResponseZ } from "../types/AnalyticTypes";
 
 export const fetchTokenData = async (
   tokenName: string | null
 ): Promise<TokenResponse | null> => {
+  if (!tokenName) return null; // not every project has a token
+
   try {
-    if (!tokenName) throw new Error("No token name provided"); // throw gracefully
 
     const response = await fetch(
       `${process.env.NEXT_PUBLIC_CORE_API_URL}/analytics/token/${tokenName}`,
@@ -20,6 +22,7 @@ export const fetchTokenData = async (
     const data = await response.json();
     return TokenResponseZ.parse(data);
   } catch (err) {
+    Sentry.captureException(err);
     console.error(err);
     return null;
   }
