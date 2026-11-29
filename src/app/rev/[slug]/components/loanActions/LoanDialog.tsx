@@ -54,14 +54,14 @@ export function LoanDialog({ loan }: { loan: LoanType }) {
         <div>
           <div>
             <Button
-              className={`${activeTab === "repay" && "background-color"} rounded-t-lg rounded-b-none p-3 hover:bg-transparent hover:underline`}
+              className={`${activeTab === "repay" && "background-color"} rounded-t-lg rounded-b-none p-3 hover:bg-transparent hover:underline disabled:opacity-100 disabled:text-white/60`}
               onClick={() => setActiveTab("repay")}
               disabled={isSigning}
             >
               Repay
             </Button>
             <Button
-              className={`${activeTab === "refinance" && "background-color"} rounded-t-lg rounded-b-none p-3 hover:bg-transparent hover:underline`}
+              className={`${activeTab === "refinance" && "background-color"} rounded-t-lg rounded-b-none p-3 hover:bg-transparent hover:underline disabled:opacity-100 disabled:text-white/60`}
               onClick={() => setActiveTab("refinance")}
               disabled={isSigning}
             >
